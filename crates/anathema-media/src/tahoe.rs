@@ -18,8 +18,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-const ASSET_DIR: &str = "com_apple_MobileAsset_MacSoftwareUpdate";
-const PAYLOAD_PREFIX: &str = "AssetData/payloadv2/payload.";
+pub(crate) const ASSET_DIR: &str = "com_apple_MobileAsset_MacSoftwareUpdate";
+pub(crate) const PAYLOAD_PREFIX: &str = "AssetData/payloadv2/payload.";
 
 #[derive(Debug, Clone, Default)]
 pub struct Report {
@@ -81,10 +81,10 @@ impl ReadAt for OwnedSection {
 }
 
 /// Sequential reader over a byte range of a shared reader.
-struct ArcCursor {
-    r: Arc<dyn ReadAt + Send + Sync>,
-    pos: u64,
-    end: u64,
+pub(crate) struct ArcCursor {
+    pub(crate) r: Arc<dyn ReadAt + Send + Sync>,
+    pub(crate) pos: u64,
+    pub(crate) end: u64,
 }
 
 impl Read for ArcCursor {
@@ -104,7 +104,7 @@ impl Read for ArcCursor {
 
 /// SharedSupport.dmg as a UDIF reader. `src` is the dmg, `InstallAssistant.pkg` (a xar holding
 /// the dmg) or an `Install macOS ... .app`.
-fn open_dmg(src: &Path) -> Result<Udif> {
+pub(crate) fn open_dmg(src: &Path) -> Result<Udif> {
     let is_ext = |e: &str| src.extension().and_then(|x| x.to_str()).is_some_and(|x| x.eq_ignore_ascii_case(e));
     let r: Arc<dyn ReadAt + Send + Sync> = if src.is_dir() && is_ext("app") {
         let p = src.join("Contents/SharedSupport/SharedSupport.dmg");
@@ -128,13 +128,13 @@ fn open_dmg(src: &Path) -> Result<Udif> {
 }
 
 /// The payload streams joined end to end, each decoded by its own pbzx worker pool.
-struct Chain {
-    pending: VecDeque<(String, Box<dyn Read + Send>)>,
-    total: usize,
-    cur: Option<Pbzx>,
-    threads: usize,
-    done: u64,
-    consumed: Arc<AtomicU64>,
+pub(crate) struct Chain {
+    pub(crate) pending: VecDeque<(String, Box<dyn Read + Send>)>,
+    pub(crate) total: usize,
+    pub(crate) cur: Option<Pbzx>,
+    pub(crate) threads: usize,
+    pub(crate) done: u64,
+    pub(crate) consumed: Arc<AtomicU64>,
 }
 
 impl Read for Chain {

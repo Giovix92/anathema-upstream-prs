@@ -1,5 +1,5 @@
 use anathema_media::readat::{FileAt, ReadAt};
-use anathema_media::{aea, apfs, dsc, download, feed, hash, http, im4p, manifest, tahoe, zip};
+use anathema_media::{aea, apfs, dsc, download, feed, hash, http, im4p, manifest, stage, tahoe, zip};
 use anyhow::{bail, Context, Result};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -439,6 +439,58 @@ fn run(args: Vec<String>) -> Result<()> {
             eprintln!();
             println!("{n} bytes -> {outp}");
         }
+        "zip-ls" => {
+            let src = a.opt("dmg").context("usage: zip-ls --dmg <SharedSupport.dmg|InstallAssistant.pkg|Install macOS.app>")?;
+            let l = stage::zip_ls(Path::new(src))?;
+            println!("build(s) {}, {}", l.builds.join(" "), l.zip_name);
+            for (name, csize, size) in &l.members {
+                println!("{size:>14} {csize:>14} {name}");
+            }
+        }
+        "zip-member" => {
+            let usage = "usage: zip-member --dmg <dmg|pkg|app> --member <name> --out FILE [--bx 1]";
+            let src = a.opt("dmg").context(usage)?;
+            let member = a.opt("member").context(usage)?;
+            let outp = a.opt("out").context(usage)?;
+            let bx = a.opt("bx").is_some_and(|v| v == "1");
+            let mut last = std::time::Instant::now();
+            let n = stage::zip_member(Path::new(src), member, Path::new(outp), bx, &mut |n, total| {
+                if last.elapsed() > std::time::Duration::from_secs(2) {
+                    eprint!("\r{:.2} of {:.2} GB   ", n as f64 / 1e9, total as f64 / 1e9);
+                    last = std::time::Instant::now();
+                }
+            })?;
+            eprintln!();
+            println!("{n} bytes -> {outp}");
+        }
+        "payload-stage" => {
+            let usage = "usage: payload-stage --dmg <dmg|pkg|app> --out DIR [--piece-mb 4000]";
+            let src = a.opt("dmg").context(usage)?;
+            let outd = a.opt("out").context(usage)?;
+            let piece: u64 = a.opt("piece-mb").unwrap_or("4000").parse().context(usage)?;
+            if piece * 1_000_000 >= 1 << 32 {
+                bail!("--piece-mb {piece} does not fit in a FAT32 file (under 4 GiB)");
+            }
+            let t = std::time::Instant::now();
+            let mut last = std::time::Instant::now();
+            let r = stage::payload_stage(Path::new(src), Path::new(outd), piece * 1_000_000, &mut |n, total| {
+                if last.elapsed() > std::time::Duration::from_secs(2) {
+                    eprint!("\r{:.2} of {:.2} GB   ", n as f64 / 1e9, total as f64 / 1e9);
+                    last = std::time::Instant::now();
+                }
+            })?;
+            eprintln!();
+            println!(
+                "build(s) {}: {} entries, {} files, {:.2} GB of file data; archive {:.2} GB in {} pieces, {:.0}s",
+                r.builds.join(" "),
+                r.entries,
+                r.files,
+                r.file_bytes as f64 / 1e9,
+                r.archive_bytes as f64 / 1e9,
+                r.pieces.len(),
+                t.elapsed().as_secs_f64()
+            );
+        }
         "tahoe-extract" => {
             let usage = "usage: tahoe-extract --dmg <SharedSupport.dmg|InstallAssistant.pkg|Install macOS.app> --manifest-dir DIR --out DIR [--build 25G342]";
             let src = a.opt("dmg").or_else(|| a.opt("src")).context(usage)?;
@@ -466,7 +518,7 @@ fn run(args: Vec<String>) -> Result<()> {
         }
         _ => {
             eprintln!(
-                "usage: anathema-media <command>\n  list [--product P]\n  products\n  resolve [--product P] [--build B]\n  download [--product P] [--build B] [--out DIR]\n  kdk fetch <25G342|26C5056a> [--out DIR]\n  kdk extract <dmg> <outdir>\n  ls [ipsw|url]\n  manifest [ipsw|url] [--product P] [--class C] [--variant V]\n  im4p <ipsw|url> <member> [out]\n  aea-info <ipsw|url> <member>\n  decrypt <ipsw|url> <member> --out FILE\n  extract-member <ipsw|url> <member> --out FILE\n  tahoe-extract --dmg <dmg|pkg|app> --manifest-dir DIR --out DIR [--build 25G342|any]\n  basesystem-extract --dmg <dmg|pkg|app> --out FILE [--build 25G342|any]\n  volumes <image>\n  fsls <image> [path]\n  fsmanifest <image>\n  extract <image> <path> --out FILE"
+                "usage: anathema-media <command>\n  list [--product P]\n  products\n  resolve [--product P] [--build B]\n  download [--product P] [--build B] [--out DIR]\n  kdk fetch <25G342|26C5056a> [--out DIR]\n  kdk extract <dmg> <outdir>\n  ls [ipsw|url]\n  manifest [ipsw|url] [--product P] [--class C] [--variant V]\n  im4p <ipsw|url> <member> [out]\n  aea-info <ipsw|url> <member>\n  decrypt <ipsw|url> <member> --out FILE\n  extract-member <ipsw|url> <member> --out FILE\n  zip-ls --dmg <dmg|pkg|app>\n  zip-member --dmg <dmg|pkg|app> --member NAME --out FILE [--bx 1]\n  payload-stage --dmg <dmg|pkg|app> --out DIR [--piece-mb 4000]\n  tahoe-extract --dmg <dmg|pkg|app> --manifest-dir DIR --out DIR [--build 25G342|any]\n  basesystem-extract --dmg <dmg|pkg|app> --out FILE [--build 25G342|any]\n  volumes <image>\n  fsls <image> [path]\n  fsmanifest <image>\n  extract <image> <path> --out FILE"
             );
         }
     }
